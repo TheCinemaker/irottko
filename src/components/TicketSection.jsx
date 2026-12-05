@@ -4,7 +4,7 @@ import { Check, Lock, AlertCircle, ChevronLeft, Minus, Plus, Plane, Armchair, Cr
 import Turnstile from './Turnstile';
 import { announcementHeight } from './Navbar';
 import { TICKET_PERKS } from '../data/eventData';
-import { usePricing, refreshPricing, huf, dayHu } from '../lib/usePricing';
+import { usePricing, refreshPricing, huf, dayHu, splitOrder } from '../lib/usePricing';
 import { normalizeTaxNumber } from '../lib/taxNumber';
 
 /*
@@ -62,11 +62,20 @@ export default function TicketSection() {
 
   const available = [pricing.standard, pricing.vip].filter(Boolean);
   const selectedTier = available.find((t) => t.kind === selectedKind) || available[0] || null;
-  const totalPrice = selectedTier ? selectedTier.price_huf * ticketCount : 0;
+  // Price steps by quantity: an order can run over into the next step (mixed price).
+  const order = splitOrder(selectedTier ? pricing.chains?.[selectedTier.kind] || [selectedTier] : [], ticketCount);
+  const totalPrice = selectedTier ? order.total : 0;
+  const mixed = order.parts.length > 1;
+  const maxCount = Math.max(1, Math.min(10, order.left));
+  const orderText = order.parts.map((p) => `${p.qty} × ${p.tier.name} · ${huf(p.tier.price_huf)}`);
 
   // ---- step validation ----
   const stepError = (s) => {
-    if (s === 0) return selectedTier ? '' : 'Válassz osztályt.';
+    if (s === 0) {
+      if (!selectedTier) return 'Válassz osztályt.';
+      if (order.short) return `Ennyi szabad hely már nincs: legfeljebb ${maxCount} jegyet választhatsz.`;
+      return '';
+    }
     if (s === 1) return attendees.some((n) => n.trim().length < 2) ? 'Add meg minden utas nevét.' : '';
     if (s === 2) {
       if (!EMAIL_RE.test(formData.email.trim())) return 'Adj meg egy érvényes e-mail címet – ide küldjük a jegyeket.';
@@ -180,13 +189,11 @@ export default function TicketSection() {
                         <div className="mt-0.5 text-xl font-semibold text-white">{tier.name}</div>
                       </div>
                     </div>
-                    {tier.kind === 'standard' && pricing.next && (
+                    {tier.remaining != null && (
                       <div className="mt-2 text-[13px] text-[#d4af37]">
-                        Következő ár: {huf(pricing.next.price_huf)} ({dayHu(pricing.next.sales_from)})
+                        Még {tier.remaining} hely ezen az áron
+                        {tier.kind === 'standard' && pricing.next && <span className="text-gray-400"> · utána {huf(pricing.next.price_huf)}</span>}
                       </div>
-                    )}
-                    {tier.kind === 'vip' && tier.remaining != null && tier.remaining <= 10 && (
-                      <div className="mt-2 text-[13px] text-[#d4af37]">Már csak {tier.remaining} VIP hely</div>
                     )}
                     {on && (
                       <ul className="mt-4 space-y-2 text-[14px] text-gray-300">
@@ -227,11 +234,22 @@ export default function TicketSection() {
                   <Minus className="h-4 w-4" />
                 </RoundButton>
                 <span className="w-6 text-center text-xl font-semibold tabular-nums text-white">{ticketCount}</span>
-                <RoundButton label="Több jegy" disabled={ticketCount >= 10} onClick={() => setTicketCount(Math.min(10, ticketCount + 1))}>
+                <RoundButton label="Több jegy" disabled={ticketCount >= maxCount} onClick={() => setTicketCount(Math.min(maxCount, ticketCount + 1))}>
                   <Plus className="h-4 w-4" />
                 </RoundButton>
               </div>
             </div>
+            {mixed && (
+              <div className="mt-3 flex gap-2.5 rounded-[6px] border border-amber-400/40 bg-amber-400/10 p-4 text-[14px] text-amber-100" role="status">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                <div>
+                  <strong className="text-white">
+                    Az utolsó {order.parts[0].qty} {order.parts[0].tier.name} hely a tiéd {huf(order.parts[0].tier.price_huf)}-ért.
+                  </strong>{' '}
+                  {order.parts.slice(1).map((p) => `A további ${p.qty} jegy már ${p.tier.name} áron megy (${huf(p.tier.price_huf)}).`).join(' ')}
+                </div>
+              </div>
+            )}
           </>
         )}
 
@@ -318,7 +336,9 @@ export default function TicketSection() {
             <StepTitle title="Utolsó ellenőrzés." />
             <dl className="divide-y divide-white/[0.08] overflow-hidden rounded-[6px] border border-white/10 bg-[#0b0812] px-5">
               <SummaryRow label="Osztály" onEdit={() => goTo(0)}>
-                {ticketCount} × {selectedTier.name} · {huf(selectedTier.price_huf)}
+                {orderText.map((t) => (
+                  <div key={t}>{t}</div>
+                ))}
               </SummaryRow>
               <SummaryRow label={ticketCount > 1 ? 'Utasok' : 'Utas'} onEdit={() => goTo(1)}>
                 {attendees.map((n, i) => (
@@ -420,7 +440,7 @@ export default function TicketSection() {
           )}
           <div className="min-w-0 flex-1">
             <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-gray-500">
-              {ticketCount} × {selectedTier.name}
+              {mixed ? `${ticketCount} jegy · ${order.parts.map((p) => p.tier.name).join(' + ')}` : `${ticketCount} × ${selectedTier.name}`}
             </div>
             <div className="font-mono text-xl font-bold tabular-nums text-[#f3d77a]">{huf(totalPrice)}</div>
           </div>

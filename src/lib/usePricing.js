@@ -20,17 +20,15 @@ export const huf = (n) => `${String(Math.round(Number(n) || 0)).replace(/\B(?=(\
 
 function parse(data) {
   const tiers = data.tiers || [];
-  const std = tiers.filter((t) => t.kind === 'standard').sort((a, b) => a.price_huf - b.price_huf);
+  // Price steps by QUANTITY (020_quantity_tiers.sql): a tier is active while it is
+  // in its time window and still has places; the first active one is the current price.
+  const std = tiers.filter((t) => t.kind === 'standard').sort((a, b) => a.sort_order - b.sort_order || a.price_huf - b.price_huf);
+  const stdChain = std.filter((t) => t.active && t.channel === 'online');
+  const vipChain = tiers.filter((t) => t.kind === 'vip' && t.active && t.remaining !== 0);
   const standard = std.find((t) => t.active) || null;
-  const vip = tiers.find((t) => t.kind === 'vip' && t.active && t.remaining !== 0) || null;
-  // Next price step: the tier that starts when the current one ends (never a past one).
-  const endsAt = standard?.sales_until ? new Date(standard.sales_until) : null;
-  const next =
-    (endsAt &&
-      std
-        .filter((t) => t.channel === standard.channel && t.sales_from && new Date(t.sales_from) >= endsAt)
-        .sort((a, b) => new Date(a.sales_from) - new Date(b.sales_from))[0]) ||
-    null;
+  const vip = vipChain[0] || null;
+  // Next price step: the next tier in line after the current one.
+  const next = standard ? stdChain[stdChain.indexOf(standard) + 1] || null : null;
   const door = std.find((t) => t.channel === 'door');
   const onlineSoldOut = standard?.channel === 'online' && data.online_left === 0;
 
@@ -62,6 +60,8 @@ function parse(data) {
     standard: onlineSoldOut || full || status === 'paused' ? null : standard,
     onlineSoldOut,
     vip: full || status === 'paused' ? null : vip,
+    // the current tier and the ones after it – an order can run over into the next step
+    chains: { standard: onlineSoldOut || full ? [] : stdChain, vip: full ? [] : vipChain },
     next,
     doorFrom: door?.sales_from || null,
     opensAt: tiers.filter((x) => !x.sales_until || new Date(x.sales_until) > new Date(data.now)).map((x) => x.sales_from).filter(Boolean).sort()[0] || null,
@@ -139,6 +139,25 @@ export function usePricing() {
     return () => listeners.delete(setState);
   }, []);
   return state;
+}
+
+/**
+ * How an order of `qty` tickets splits over the price steps (the server does the
+ * same in reserve_tickets): [{ tier, qty }], the total, and the places left in all
+ * steps together (Infinity if a step has no limit).
+ */
+export function splitOrder(chain = [], qty) {
+  const parts = [];
+  let rest = qty;
+  for (const tier of chain) {
+    if (rest <= 0) break;
+    const take = tier.remaining == null ? rest : Math.min(rest, tier.remaining);
+    if (take > 0) parts.push({ tier, qty: take });
+    rest -= take;
+  }
+  const total = parts.reduce((sum, p) => sum + p.qty * p.tier.price_huf, 0);
+  const left = chain.some((t) => t.remaining == null) ? Infinity : chain.reduce((sum, t) => sum + (t.remaining || 0), 0);
+  return { parts, total, left, short: rest > 0 };
 }
 
 /** "december 13." style date for "X-ig" notes. */

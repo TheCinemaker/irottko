@@ -1,6 +1,6 @@
 -- =====================================================================
 --  ONE NIGHT AT ÍROTTKŐ 2027 – árazás és keretek
---  Futtatás a 003 UTÁN. Ez az EGYETLEN hely, ahol az árakat állítani kell;
+--  Futtatás a 020 UTÁN (darabszám szerinti lépcső). Ez az EGYETLEN hely, ahol az árakat állítani kell;
 --  az oldal (jegyoldal, nyitókép) innen olvassa őket.
 --  Időpontok: magyar idő (+01:00).
 --
@@ -22,26 +22,24 @@ begin
   delete from ticket_tiers where event_id = v_event;
 
   update events
-     set online_capacity = 550,   -- normál online jegyek közös kerete
-         capacity        = 590,   -- tájékoztató: 550 + 40 VIP; a valódi plafon: venue_limit (013, admin)
-         max_per_order   = 10,
-         hold_minutes    = 8      -- foglalás 8 perc; a Barion-ablak 7 perc (banki appos jóváhagyás is beleférjen)
+     set online_capacity  = 340,   -- normál online jegyek: 50 + 120 + 170
+         capacity         = 390,   -- tűzvédelmi létszám: 340 normál + 25 VIP + 25 helyszíni
+         venue_limit      = 390,   -- plafon (013): minden jegy együtt ...
+         non_ticket_count = 25,    -- ... mínusz a 25 helyszíni hely, amit a kapunál kézzel intéznek → online max 365
+         venue_limit_on   = true,
+         max_per_order    = 10,
+         sales_open       = false, -- a seed SOSEM nyit: a nyitás az adminban, ha él az éles Barion
+         hold_minutes     = 8      -- foglalás 8 perc; a Barion-ablak 7 perc (banki appos jóváhagyás is beleférjen)
    where id = v_event;
 
+  -- A megrendelő árai és keretei (2026-12-05). Az ár DARABSZÁM szerint lép (020):
+  -- ha elfogy az Early Bird, jön az Elővétel I., utána az Elővétel II.
+  -- Kezdő időpont nincs (NULL): a nyitást az admin „Eladás újraindítása” gombja adja
+  -- (events.sales_open). Online eladás kapunyitásig. Helyszíni jegy NINCS a rendszerben:
+  -- a 25 helyszíni helyet a kapunál intézik (non_ticket_count fent).
   insert into ticket_tiers (event_id, name, kind, channel, price_huf, quantity, sort_order, sales_from, sales_until, perks) values
-  -- Jegyeladás indul: 2026-12-06 00:01 (Early Bird + VIP), utána hézag nélkül a buli végéig.
-  -- Online normál jegy: hetente emelkedik (vasárnap 00:00-kor vált), közös 550-es keret
-  (v_event, 'Early Bird',   'standard', 'online', 6990, null, 1, '2026-12-06 00:01+01', '2026-12-13 00:00+01', '{}'),
-  (v_event, 'Elővétel 2',   'standard', 'online', 7490, null, 2, '2026-12-13 00:00+01', '2026-12-20 00:00+01', '{}'),
-  (v_event, 'Elővétel 3',   'standard', 'online', 7990, null, 3, '2026-12-20 00:00+01', '2026-12-27 00:00+01', '{}'),
-  (v_event, 'Elővétel 4',   'standard', 'online', 8490, null, 4, '2026-12-27 00:00+01', '2027-01-03 00:00+01', '{}'),
-  (v_event, 'Elővétel 5',   'standard', 'online', 8990, null, 5, '2027-01-03 00:00+01', '2027-01-10 00:00+01', '{}'),
-  (v_event, 'Elővétel 6',   'standard', 'online', 9490, null, 6, '2027-01-10 00:00+01', '2027-01-13 00:00+01', '{}'),
-  -- Utolsó napok: kapunyitásig (jan. 15. 19:00), utána a helyszíni jegy – hézag nélkül,
-  -- hogy MINDEN pillanatban lehessen jegyet venni (a user kérése, 2026-11-17)
-  (v_event, 'Last Call',    'standard', 'online', 9900, null, 7, '2027-01-13 00:00+01', '2027-01-15 19:00+01', '{}'),
-  -- Helyszíni jegy: QR-plakát → ugyanez a vásárlás; a buli éjszakáján (a létszám-plafon alatt, 013)
-  (v_event, 'Helyszíni jegy','standard','door',   9900, null, 8, '2027-01-15 19:00+01', '2027-01-16 03:00+01', '{}'),
-  -- VIP: fix ár, saját keret, csak online, kapunyitásig
-  (v_event, 'VIP',          'vip',      'online', 12000, 40,  1, '2026-12-06 00:01+01', '2027-01-15 19:00+01', '{}');
+  (v_event, 'Early Bird',    'standard', 'online',  6990,  50, 1, null, '2027-01-15 19:00+01', '{}'),
+  (v_event, 'Elővétel I.',   'standard', 'online',  7990, 120, 2, null, '2027-01-15 19:00+01', '{}'),
+  (v_event, 'Elővétel II.',  'standard', 'online',  8990, 170, 3, null, '2027-01-15 19:00+01', '{}'),
+  (v_event, 'VIP',           'vip',      'online', 14990,  25, 1, null, '2027-01-15 19:00+01', '{}');
 end $$;
