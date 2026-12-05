@@ -21,6 +21,12 @@ async function count(q) {
   return n ?? 0;
 }
 
+async function countInBatches(ids, fn, size = 50) {
+  let n = 0;
+  for (let i = 0; i < ids.length; i += size) n += await fn(ids.slice(i, i + size));
+  return n;
+}
+
 // testData: the go-live cleanup (before any real sale) – also clears the test retired tiers and the newsletter list.
 export async function purgeEvent(slug, { dryRun = true, removeRetiredTiers = false, testData = removeRetiredTiers } = {}) {
   const { data: ev, error: evErr } = await db().from('events').select('id, slug').eq('slug', slug).single();
@@ -36,7 +42,8 @@ export async function purgeEvent(slug, { dryRun = true, removeRetiredTiers = fal
     orders: orderIds.length,
     tickets: await count(head('tickets').eq('event_id', ev.id)),
     // scans of this event's orders + scans that matched nothing (unknown codes)
-    check_ins: (await count(head('check_ins').in('order_id', orderIds.length ? orderIds : ['00000000-0000-0000-0000-000000000000']))) +
+    // in batches of 50 ids: hundreds of ids in one request make the URL too long (empty error)
+    check_ins: (await countInBatches(orderIds, (ids) => count(head('check_ins').in('order_id', ids)))) +
       (await count(head('check_ins').is('order_id', null))),
     signups: await count(head('signups').eq('event_id', ev.id)),
     pin_failures: await count(head('pin_failures')),
@@ -56,12 +63,12 @@ export async function purgeEvent(slug, { dryRun = true, removeRetiredTiers = fal
   };
   // Order matters: scans first (they only point at orders/tickets), then orders
   // (tickets cascade), then the rest.
-  for (let i = 0; i < orderIds.length; i += 200) {
-    await del(db().from('check_ins').delete().in('order_id', orderIds.slice(i, i + 200)));
+  for (let i = 0; i < orderIds.length; i += 50) {
+    await del(db().from('check_ins').delete().in('order_id', orderIds.slice(i, i + 50)));
   }
   await del(db().from('check_ins').delete().is('order_id', null));
-  for (let i = 0; i < orderIds.length; i += 200) {
-    await del(db().from('orders').delete().in('id', orderIds.slice(i, i + 200)));
+  for (let i = 0; i < orderIds.length; i += 50) {
+    await del(db().from('orders').delete().in('id', orderIds.slice(i, i + 50)));
   }
   await del(db().from('signups').delete().eq('event_id', ev.id));
   await del(db().from('pin_failures').delete().gte('failed_at', '1970-01-01'));
