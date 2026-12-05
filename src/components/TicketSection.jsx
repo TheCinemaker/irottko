@@ -541,6 +541,7 @@ function SalesState({ pricing }) {
       pricing.doorFrom ? `Beszállókártyát a gate-nél válthatsz: ${dayHu(pricing.doorFrom)}, 19:00-tól.` : 'Beszállókártyát a gate-nél válthatsz.',
     ],
     closed: ['A jegyértékesítés jelenleg nem elérhető.', null],
+    paused: ['A check-in hamarosan nyílik.', 'A nyitás időpontját itt jelezzük.'],
     landed: ['Ez a járat már leszállt.', 'Köszönjük, hogy velünk repültél!'],
     soon: [
       'A check-in hamarosan nyílik.',

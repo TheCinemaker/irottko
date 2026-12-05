@@ -7,7 +7,9 @@ import { landingAt } from './schedule.js';
   Returns { status, standard, vip, next, doorFrom, onlineLeft }:
     status: 'loading' | 'open' | 'between' (online closed, door not yet open)
             | 'soon' (sales not started yet, see opensAt)
-            | 'full' (fire-safety limit reached) | 'landed' (the night is over) | 'closed' | 'error'
+            | 'full' (fire-safety limit reached) | 'landed' (the night is over)
+            | 'paused' (admin switch events.sales_open = false: "check-in hamarosan nyílik")
+            | 'closed' | 'error'
     standard / vip: the tier on sale right now (or null)
     next: the next standard price step after the current one (or null)
 */
@@ -37,7 +39,9 @@ function parse(data) {
   let status = 'open';
   // the flight has landed (end of the last set): for good, whatever else is set
   if (new Date(data.now) >= landingAt(data.delays)) status = 'landed';
-  else if (!data.event.sales_open) status = 'closed';
+  // sales switched off in the admin (before opening, or an emergency stop):
+  // shown as "check-in opens soon", never as "closed" / sold out
+  else if (!data.event.sales_open) status = 'paused';
   else if (full) status = 'full';
   else if (!standard && !vip) {
     // before the very first tier starts → 'soon' (with the opening time), not 'online closed'
@@ -54,9 +58,10 @@ function parse(data) {
 
   return {
     status,
-    standard: onlineSoldOut || full ? null : standard,
+    // paused: no price anywhere (the opening date – and so the price step – may still move)
+    standard: onlineSoldOut || full || status === 'paused' ? null : standard,
     onlineSoldOut,
-    vip: full ? null : vip,
+    vip: full || status === 'paused' ? null : vip,
     next,
     doorFrom: door?.sales_from || null,
     opensAt: tiers.filter((x) => !x.sales_until || new Date(x.sales_until) > new Date(data.now)).map((x) => x.sales_from).filter(Boolean).sort()[0] || null,

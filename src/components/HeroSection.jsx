@@ -187,6 +187,7 @@ const STATUS_LINE = {
   landed: ['Landed', 'bg-emerald-400'],
   open: ['Check-in nyitva', 'bg-emerald-400'],
   soon: ['Check-in hamarosan', 'bg-amber-400'],
+  paused: ['Check-in hamarosan', 'bg-amber-400'],
   between: ['Check-in a gate-nél, 19:00-tól', 'bg-amber-400'],
   full: ['Telt ház', 'bg-red-500'],
   closed: ['Check-in zárva', 'bg-red-500'],
